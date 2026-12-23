@@ -1,4 +1,4 @@
-# Better OC2R Create Controls — playtest qualification inventory
+# OC2R: Create Machine Controls — playtest qualification inventory
 
 **Authoring only; nothing in this document is a passing run or evidence that this source is installed in build 69.** Build 69 is a candidate reference, not an execution authorization. No tests/builds/native server/pack runs were executed for this inventory. Compare the eventual candidate's *actual jar digest and source provenance* with this checkout before attributing source results to the friends' pack. The friends' Lineage world has not started.
 
