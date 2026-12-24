@@ -34,7 +34,7 @@ group = property("mod_group") as String
 version = modVersion
 
 base {
-    archivesName.set("better-oc2r-create-controls")
+    archivesName.set("oc2r-create-machine-controls")
 }
 
 fun deobf(notation: String): Any =
@@ -154,38 +154,38 @@ val nativeFixture by sourceSets.creating {
     runtimeClasspath += output + compileClasspath + sourceSets.main.get().runtimeClasspath
 }
 val compatProviderDirectory = providers.environmentVariable("BC_CUSTOM_MOD_JAR_DIR")
-val compatProviderJar = compatProviderDirectory.map { file("$it/better-compat-fixes-0.1.9.jar") }
-val noticesProviderJar = compatProviderDirectory.map { file("$it/better-gameplay-notices-1.0.1.jar") }
+val compatProviderJar = compatProviderDirectory.map { file("$it/cross-mod-fixes-and-tweaks-0.1.9.jar") }
+val noticesProviderJar = compatProviderDirectory.map { file("$it/hud-notification-library-1.0.1.jar") }
 repositories.flatDir {
     name = "canonicalControlsProviders"
     dirs(compatProviderDirectory.orElse(layout.projectDirectory.dir("missing-canonical-providers").asFile.absolutePath))
-    content { includeGroup("bettercontent.local.controls") }
+    content { includeGroup("goodcontent.local.controls") }
 }
 configurations[nativeFixture.implementationConfigurationName].extendsFrom(configurations.implementation.get())
 configurations[nativeFixture.compileOnlyConfigurationName].extendsFrom(configurations.compileOnly.get())
 dependencies {
     add(nativeFixture.compileOnlyConfigurationName, "io.github.llamalad7:mixinextras-common:0.5.4")
     add(nativeFixture.annotationProcessorConfigurationName, "io.github.llamalad7:mixinextras-common:0.5.4")
-    add(nativeFixture.runtimeOnlyConfigurationName, deobf("bettercontent.local.controls:better-compat-fixes:0.1.9"))
-    add(nativeFixture.runtimeOnlyConfigurationName, deobf("bettercontent.local.controls:better-gameplay-notices:1.0.1"))
+    add(nativeFixture.runtimeOnlyConfigurationName, deobf("goodcontent.local.controls:cross-mod-fixes-and-tweaks:0.1.9"))
+    add(nativeFixture.runtimeOnlyConfigurationName, deobf("goodcontent.local.controls:hud-notification-library:1.0.1"))
 }
 nativeFixture.runtimeClasspath = nativeFixture.runtimeClasspath.filter { it.name != "mixinextras-common-0.5.4.jar" }
 minecraft.runs.named("gameTestServer") {
     mods { named(modId) { source(nativeFixture) } }
-    args("--mixin.config", "better_oc2r_create_controls.native_fixture.mixins.json")
+    args("--mixin.config", "oc2r_machine_controls.native_fixture.mixins.json")
 }
 tasks.withType<org.gradle.api.tasks.bundling.AbstractArchiveTask>().configureEach {
-    exclude("**/nativefixture/**", "better_oc2r_create_controls.native_fixture.mixins.json")
+    exclude("**/nativefixture/**", "oc2r_machine_controls.native_fixture.mixins.json")
 }
 tasks.matching { it.name == "runGameTestServer" }.configureEach {
     (this as JavaExec).classpath += nativeFixture.runtimeClasspath
     dependsOn(tasks.named(nativeFixture.classesTaskName), "verifyPinnedOc2r")
     doFirst {
         check(compatProviderDirectory.isPresent && compatProviderJar.get().isFile && noticesProviderJar.get().isFile) {
-            "Native Controls requires canonical BC_CUSTOM_MOD_JAR_DIR/better-compat-fixes-0.1.9.jar"
+            "Native Controls requires canonical BC_CUSTOM_MOD_JAR_DIR/cross-mod-fixes-and-tweaks-0.1.9.jar"
         }
         ZipFile(compatProviderJar.get()).use { zip ->
-            check(zip.getEntry("better_compat_fixes.oc2r.mixins.json") != null) { "Compat provider lacks OC2R repair" }
+            check(zip.getEntry("cross_mod_fixes.oc2r.mixins.json") != null) { "Compat provider lacks OC2R repair" }
         }
     }
 }
@@ -270,8 +270,8 @@ tasks.jacocoTestCoverageVerification {
         rule {
             element = "CLASS"
             includes = listOf(
-                "com.bettercontent.betteroc2rcreatecontrols.compat.events.SpeedometerEventTracker",
-                "com.bettercontent.betteroc2rcreatecontrols.compat.events.StressometerEventTracker"
+                "com.goodcontent.oc2rmachinecontrols.compat.events.SpeedometerEventTracker",
+                "com.goodcontent.oc2rmachinecontrols.compat.events.StressometerEventTracker"
             )
             limit {
                 counter = "LINE"

@@ -32,7 +32,7 @@ def validateCompatibilityProof = { File directory, String text ->
             proof.compat_provider_sha256 != receipt.compat_provider_sha256 ||
             !(proof.compat_provider_sha256 ==~ /[a-f0-9]{64}/) ||
             !(proof.compat_loaded_provider_sha256 ==~ /[a-f0-9]{64}/) ||
-            proof.compat_provider_sha256 != sha256(new File(System.getenv('BC_CUSTOM_MOD_JAR_DIR') ?: '', 'better-compat-fixes-0.1.9.jar').bytes) ||
+            proof.compat_provider_sha256 != sha256(new File(System.getenv('BC_CUSTOM_MOD_JAR_DIR') ?: '', 'cross-mod-fixes-and-tweaks-0.1.9.jar').bytes) ||
             proof.network != [echo_snapshot:true, caller_consumed:true, udp_roundtrip:true, tcp_roundtrip:true] ||
             proof.filesystems != [rootfs_sha256:'cf46784e33abfe678c5635a73deb6b3e8cf1b888492475ad8ba4eccc8902574b',
                 scripts_zip_sha256:'5565022918106c40f4fdfd2fdc5ae3d629e661345b457c09251ff4329bab6a70', all_descriptors_loaded:true])
@@ -79,8 +79,8 @@ tasks.matching { it.name == 'runGameTestServer' }.configureEach {
             working_directory: directory.absolutePath, expected_native_tests: expectedNativeTests,
             mode: expectedNativeTests == 0 ? 'dedicated_startup_smoke' : 'authored_gametests',
             old_world_absent: true, old_latest_log_absent: true,
-            compat_provider_sha256: sha256(new File(System.getenv('BC_CUSTOM_MOD_JAR_DIR') ?: '', 'better-compat-fixes-0.1.9.jar').bytes),
-            notices_provider_sha256: sha256(new File(System.getenv('BC_CUSTOM_MOD_JAR_DIR') ?: '', 'better-gameplay-notices-1.0.1.jar').bytes)
+            compat_provider_sha256: sha256(new File(System.getenv('BC_CUSTOM_MOD_JAR_DIR') ?: '', 'cross-mod-fixes-and-tweaks-0.1.9.jar').bytes),
+            notices_provider_sha256: sha256(new File(System.getenv('BC_CUSTOM_MOD_JAR_DIR') ?: '', 'hud-notification-library-1.0.1.jar').bytes)
         ])) + '\n'
         prepareNativeProperties(new File(directory, 'server.properties'))
         copy {

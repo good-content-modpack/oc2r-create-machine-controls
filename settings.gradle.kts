@@ -7,4 +7,4 @@ pluginManagement {
     }
 }
 
-rootProject.name = "better-oc2r-create-controls"
+rootProject.name = "oc2r-create-machine-controls"

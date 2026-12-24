@@ -3,14 +3,14 @@
 import argparse,json,re,subprocess
 from pathlib import Path
 ROOT=Path(__file__).resolve().parents[1]
-PACKAGE='com.bettercontent.betteroc2rcreatecontrols.nativefixture.mixin'
+PACKAGE='com.goodcontent.oc2rmachinecontrols.nativefixture.mixin'
 NAME='EchoExecutorMixin'
 NAMES=[NAME,'FilesystemDescriptorInventoryMixin']
 def verify(classes=None, config=None, sources=None, resources=None):
-    config=config if config is not None else json.loads((ROOT/'src/nativeFixture/resources/better_oc2r_create_controls.native_fixture.mixins.json').read_text())
+    config=config if config is not None else json.loads((ROOT/'src/nativeFixture/resources/oc2r_machine_controls.native_fixture.mixins.json').read_text())
     assert config['package']==PACKAGE and config['mixins']==NAMES and config['required'] is True and config['injectors']['defaultRequire']==1,'Required exact owning mixin configuration drift'
     if resources:
-        processed=json.loads((Path(resources)/'better_oc2r_create_controls.native_fixture.mixins.json').read_text())
+        processed=json.loads((Path(resources)/'oc2r_machine_controls.native_fixture.mixins.json').read_text())
         assert processed==config,'Processed/runtime fixture configuration drift'
     assert not config.get('client') and not config.get('server') and 'refmap' not in config,'Unreviewed fixture mixins/refmap; owning target explicitly remap=false'
     if sources is None:sources={str(p):p.read_text()for p in (ROOT/'src/nativeFixture/java').rglob('*.java')}
@@ -33,7 +33,7 @@ def verify(classes=None, config=None, sources=None, resources=None):
             text=subprocess.check_output(['javap','-p','-v','-classpath',str(classes),PACKAGE+'.'+name],text=True)
             for token in ('org.spongepowered.asm.mixin.Mixin(',annotation,target,'remap=false','require=1','expect=1','allow=1'):
                 assert token in text,'Compiled required annotation drift: '+token
-    build=(ROOT/'build.gradle.kts').read_text();assert 'exclude("**/nativefixture/**", "better_oc2r_create_controls.native_fixture.mixins.json")' in build,'Shipping fixture leak guard removed'
+    build=(ROOT/'build.gradle.kts').read_text();assert 'exclude("**/nativefixture/**", "oc2r_machine_controls.native_fixture.mixins.json")' in build,'Shipping fixture leak guard removed'
 if __name__=='__main__':
     p=argparse.ArgumentParser();p.add_argument('--classes');p.add_argument('--resources');a=p.parse_args();verify(a.classes,resources=a.resources)
     print('PASS exact required fixture Mixin/source/reserved descendant/compiled annotation/archive exclusion contract; native application pending')
