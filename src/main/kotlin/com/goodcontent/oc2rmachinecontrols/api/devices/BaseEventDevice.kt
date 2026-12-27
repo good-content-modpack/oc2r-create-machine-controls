@@ -1,5 +1,6 @@
 package com.goodcontent.oc2rmachinecontrols.api.devices
 
+import com.goodcontent.oc2rmachinecontrols.compat.adapters.kinetics.liveServer
 import com.goodcontent.oc2rmachinecontrols.compat.codecs.Oc2rJsonCodec
 import com.goodcontent.oc2rmachinecontrols.compat.events.CreateEventBridge
 import com.goodcontent.oc2rmachinecontrols.compat.events.CreatePeripheralEvent
@@ -46,7 +47,7 @@ abstract class BaseEventDevice<T : BlockEntity>(
 
     override fun hasSubscribers(): Boolean = subscribers.isNotEmpty()
 
-    override fun isValidSource(): Boolean = blockEntity.level != null && !blockEntity.isRemoved
+    override fun isValidSource(): Boolean = blockEntity.liveServer() != null
 
     override fun bridgeTick() {
         pollEvents().forEach(::dispatch)
@@ -62,8 +63,8 @@ abstract class BaseEventDevice<T : BlockEntity>(
         }
 
         val payload = Oc2rJsonCodec.toJson(event)
-        subscribers.forEach { (sink, sourceId) ->
-            sink.postEvent(sourceId, payload)
+        for ((sink, sourceId) in subscribers.toList()) {
+            if (subscribers[sink] == sourceId) sink.postEvent(sourceId, payload)
         }
     }
 }

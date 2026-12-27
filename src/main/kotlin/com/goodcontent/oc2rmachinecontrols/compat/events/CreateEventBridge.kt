@@ -6,7 +6,7 @@ import net.minecraftforge.event.server.ServerStoppedEvent
 import net.minecraftforge.eventbus.api.SubscribeEvent
 
 object CreateEventBridge {
-    private val trackedSources = linkedSetOf<TrackedCreateEventSource>()
+    private val registry = CreateEventRegistry()
     private var initialized = false
 
     fun initialize() {
@@ -18,11 +18,11 @@ object CreateEventBridge {
     }
 
     fun track(source: TrackedCreateEventSource) {
-        trackedSources += source
+        registry.track(source)
     }
 
     fun untrack(source: TrackedCreateEventSource) {
-        trackedSources -= source
+        registry.untrack(source)
     }
 
     @SubscribeEvent
@@ -31,27 +31,36 @@ object CreateEventBridge {
             return
         }
 
-        tickTrackedSources()
-    }
-
-    internal fun tickTrackedSources() {
-        val iterator = trackedSources.iterator()
-        while (iterator.hasNext()) {
-            val source = iterator.next()
-            if (!source.hasSubscribers() || !source.isValidSource()) {
-                iterator.remove()
-                continue
-            }
-            source.bridgeTick()
-        }
+        registry.tick()
     }
 
     @SubscribeEvent
     fun handleServerStopped(@Suppress("UNUSED_PARAMETER") event: ServerStoppedEvent) {
-        trackedSources.clear()
+        registry.clear()
     }
+}
 
-    internal fun clearTrackedSourcesForTests() {
-        trackedSources.clear()
+/** Address equality is useful for the bus, but a replacement device is a different event source. */
+internal class CreateEventRegistry {
+    private class SourceKey(val source: TrackedCreateEventSource) {
+        override fun equals(other: Any?) = other is SourceKey && source === other.source
+        override fun hashCode() = System.identityHashCode(source)
+    }
+    private val trackedSources = linkedSetOf<SourceKey>()
+
+    fun track(source: TrackedCreateEventSource) { trackedSources += SourceKey(source) }
+    fun untrack(source: TrackedCreateEventSource) { trackedSources -= SourceKey(source) }
+    fun clear() = trackedSources.clear()
+
+    fun tick() {
+        for (key in trackedSources.toList()) {
+            if (key !in trackedSources) continue
+            val source = key.source
+            if (!source.hasSubscribers() || !source.isValidSource()) {
+                trackedSources.remove(key)
+                continue
+            }
+            source.bridgeTick()
+        }
     }
 }

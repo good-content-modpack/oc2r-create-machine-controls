@@ -1,22 +1,17 @@
 package com.goodcontent.oc2rmachinecontrols.compat.adapters.kinetics
 
-import com.goodcontent.oc2rmachinecontrols.compat.errors.CreatePeripheralException
 import com.simibubi.create.content.kinetics.motor.CreativeMotorBlockEntity
 
 class CreativeMotorAdapter(
     private val blockEntity: CreativeMotorBlockEntity
 ) {
-    fun getGeneratedSpeed(): Float = requireNotNull(blockEntity.generatedSpeed) {
-        "creative motor speed behaviour is unavailable"
-    }.value.toFloat()
+    private fun speedBehaviour() = blockEntity.requireLiveServer("creative motor").let {
+        requireNotNull(blockEntity.generatedSpeed) { "creative motor speed behaviour is unavailable" }
+    }
+
+    fun getGeneratedSpeed(): Float = speedBehaviour().value.toFloat()
 
     fun setGeneratedSpeed(speed: Int) {
-        val generatedSpeed = requireNotNull(blockEntity.generatedSpeed) {
-            "creative motor speed behaviour is unavailable"
-        }
-        if (blockEntity.level == null) {
-            throw CreatePeripheralException("creative motor is not attached to a level")
-        }
-        generatedSpeed.setValue(speed)
+        speedBehaviour().setValue(speed)
     }
 }
