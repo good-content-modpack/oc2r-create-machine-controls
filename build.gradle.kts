@@ -112,6 +112,7 @@ dependencies {
     runtimeOnly(deobf("dev.architectury:architectury-forge:$architecturyVersion"))
     runtimeOnly(deobf("curse.maven:markdownmanual-$markdownManualProjectId:$markdownManualFileId"))
 
+    testCompileOnly(deobf("maven.modrinth:F1gm4RsH:$oc2rVersion"))
     testImplementation(kotlin("test"))
     testImplementation("org.junit.jupiter:junit-jupiter:5.10.2")
 }
