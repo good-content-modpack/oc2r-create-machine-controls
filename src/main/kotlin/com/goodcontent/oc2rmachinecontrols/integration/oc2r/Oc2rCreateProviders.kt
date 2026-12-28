@@ -22,11 +22,18 @@ import com.simibubi.create.content.kinetics.speedController.SpeedControllerBlock
 import com.simibubi.create.content.kinetics.transmission.sequencer.SequencedGearshiftBlockEntity
 import li.cil.oc2.api.bus.device.provider.BlockDeviceProvider
 import li.cil.oc2.api.util.Registries
+import net.minecraft.world.level.block.entity.BlockEntity
 import net.minecraftforge.registries.DeferredRegister
 
 object Oc2rCreateProviders {
     val BLOCK_DEVICE_PROVIDERS: DeferredRegister<BlockDeviceProvider> =
         DeferredRegister.create(Registries.BLOCK_DEVICE_PROVIDER, ComputerBridgeMod.MOD_ID)
+
+    internal fun supports(entity: BlockEntity): Boolean = when (entity) {
+        is SpeedControllerBlockEntity, is CreativeMotorBlockEntity, is SequencedGearshiftBlockEntity,
+        is StickerBlockEntity, is SpeedGaugeBlockEntity, is StressGaugeBlockEntity -> true
+        else -> false
+    }
 
     init {
         BLOCK_DEVICE_PROVIDERS.register("rotation_speed_controller") {

@@ -57,6 +57,7 @@ public final class Oc2rCompatibilityTests {
         Map<String,Object> proof = new LinkedHashMap<>();
         proof.put("schema", "bc.oc2r_compat_proof.v1");
         proof.put("fixture_directory", directory.toString());
+        proof.put("invocation_id", UUID.fromString(System.getenv("BC_OC2R_INVOCATION_ID")).toString());
         proof.put("archive_sha256", ARCHIVE);
         proof.put("target_class_sha256", TARGET);
         Path loaded = net.minecraftforge.fml.ModList.get().getModFileById("cross_mod_fixes").getFile().getFilePath();
@@ -85,6 +86,7 @@ public final class Oc2rCompatibilityTests {
 
     @GameTest(template = "blank", timeoutTicks = 400)
     public static void nativeNetworkFallbackPreservesPayload(GameTestHelper helper) throws Exception {
+        network = false;
         boolean original = Main.LoadedLibrary;
         List<Runnable> ticks = new ArrayList<>();
         InternetManager manager = task -> { ticks.add(task); return () -> ticks.remove(task); };
@@ -93,7 +95,13 @@ public final class Oc2rCompatibilityTests {
             public InternetManager getInternetManager() { return manager; }
         });
         Main.LoadedLibrary = false;
-        try {
+        try (var cleanup = new FixtureCleanup(() -> {
+            hold = false;
+            // Clear before forwarding: a rejected submission cannot leave stale held tasks.
+            var tasks = List.copyOf(held);
+            held.clear();
+            for (Runnable task : tasks) task.run();
+        }, layer::onStop, () -> Main.LoadedLibrary = original)) {
             byte[] expected = {31, 41, 59, 26, 53};
             // Different caller storage, positions and limits. Original tasks are held until
             // AFTER every caller has consumed/reused its storage, never replacing reachability.
@@ -183,13 +191,8 @@ public final class Oc2rCompatibilityTests {
                     session.state = Session.States.FINISH; layer.sendSession(session, null);
                 }
             }
-            network = true; publish(); helper.succeed();
-        } finally {
-            hold = false;
-            // Every captured task must have been forwarded before scope closure.
-            for (Runnable task : List.copyOf(held)) task.run();
-            held.clear(); layer.onStop(); Main.LoadedLibrary = original;
         }
+        network = true; publish(); helper.succeed();
     }
 
     @GameTest(template = "blank", timeoutTicks = 400)

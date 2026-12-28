@@ -84,6 +84,11 @@ if failures != 2: raise SystemExit('optimized verification accepted invalid inpu
             with self.assertRaises(ContractError):
                 verify_sources(positive | {NAME + '.java': bad}, [])
 
+    def test_duplicate_source_basename_cannot_replace_a_required_mixin(self):
+        sources = {f'{directory}/{NAME}.java': fixture_source(NAME) for directory in ('first', 'second')}
+        with self.assertRaisesRegex(ContractError, 'duplicate'):
+            verify_sources(sources, [])
+
     def test_compiled_annotations_do_not_use_unscoped_substrings(self):
         for name in NAMES:
             verify_compiled_annotation(fixture_javap(name), name)

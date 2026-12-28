@@ -1,7 +1,6 @@
 package com.goodcontent.oc2rmachinecontrols.api.devices
 
 import li.cil.oc2.api.bus.device.`object`.ObjectDevice
-import net.minecraft.resources.ResourceKey
 import net.minecraft.world.level.Level
 import net.minecraft.world.level.block.entity.BlockEntity
 
@@ -18,10 +17,10 @@ abstract class BaseCreateDevice<T : BlockEntity>(
         if (this === other) return true
         if (other == null || other.javaClass != javaClass) return false
         other as BaseCreateDevice<*>
-        return blockEntity.blockPos == other.blockEntity.blockPos && levelKey() == other.levelKey()
+        // Equality determines whether the native bus must replace the attached device object;
+        // the bus still owns the stable identifier assigned to its position/side group.
+        return blockEntity === other.blockEntity
     }
 
-    override fun hashCode(): Int = 31 * blockEntity.blockPos.hashCode() + levelKey().hashCode()
-
-    private fun levelKey(): ResourceKey<Level>? = blockEntity.level?.dimension()
+    override fun hashCode(): Int = System.identityHashCode(blockEntity)
 }

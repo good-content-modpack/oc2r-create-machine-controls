@@ -1,4 +1,6 @@
 import org.jetbrains.kotlin.gradle.tasks.KotlinCompile
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption
 import java.util.zip.ZipFile
 
 plugins {
@@ -145,31 +147,61 @@ tasks.withType<KotlinCompile>().configureEach {
 }
 
 tasks.named<Jar>("jar") {
+    destinationDirectory.set(layout.buildDirectory.dir("dev-libs"))
+    archiveClassifier.set("dev")
     finalizedBy("reobfJar")
 }
 
 // Nonshipping controls are attached only to the dedicated native launcher.
 val nativeFixture by sourceSets.creating {
     compileClasspath += sourceSets.main.get().output + sourceSets.main.get().compileClasspath
-    runtimeClasspath += output + compileClasspath + sourceSets.main.get().runtimeClasspath
+    runtimeClasspath += sourceSets.main.get().runtimeClasspath
 }
-val compatProviderDirectory = providers.environmentVariable("BC_CUSTOM_MOD_JAR_DIR")
-val compatProviderJar = compatProviderDirectory.map { file("$it/cross-mod-fixes-and-tweaks-0.1.9.jar") }
-val noticesProviderJar = compatProviderDirectory.map { file("$it/hud-notification-library-1.0.1.jar") }
-repositories.flatDir {
+val compatProviderDirectory = providers.environmentVariable("BC_CUSTOM_MOD_JAR_DIR").filter { it.isNotBlank() }.map { file(it).canonicalFile }
+val compatProviderJar = compatProviderDirectory.map { it.resolve("cross-mod-fixes-and-tweaks-0.1.9.jar") }
+val noticesProviderJar = compatProviderDirectory.map { it.resolve("hud-notification-library-1.0.1.jar") }
+extra["controlsProviderDirectory"] = compatProviderDirectory
+val compatCoordinate = "goodcontent.local.controls:cross-mod-fixes-and-tweaks:0.1.9"
+val noticesCoordinate = "goodcontent.local.controls:hud-notification-library:1.0.1"
+val providerRepo = repositories.flatDir {
     name = "canonicalControlsProviders"
-    dirs(compatProviderDirectory.orElse(layout.projectDirectory.dir("missing-canonical-providers").asFile.absolutePath))
-    content { includeGroup("goodcontent.local.controls") }
+    dirs(compatProviderDirectory.orElse(layout.projectDirectory.dir("missing-canonical-providers").asFile))
+}
+repositories.exclusiveContent {
+    forRepositories(providerRepo)
+    filter {
+        // Only the original coordinates; ForgeGradle must still supply the derived mapped variants.
+        includeVersion("goodcontent.local.controls", "cross-mod-fixes-and-tweaks", "0.1.9")
+        includeVersion("goodcontent.local.controls", "hud-notification-library", "1.0.1")
+    }
+}
+val nativeProviderArtifacts by configurations.creating {
+    isCanBeConsumed = false
+    isTransitive = false
+}
+fun controlsProviderFiles(): Set<File> {
+    check(compatProviderDirectory.isPresent) { "Native Controls requires BC_CUSTOM_MOD_JAR_DIR" }
+    val expected = setOf(compatProviderJar.get(), noticesProviderJar.get())
+    val missing = expected.filterNot { it.isFile && it.canRead() }
+    check(missing.isEmpty()) { "Missing native Controls provider(s): ${missing.joinToString()}" }
+    return expected.map { it.canonicalFile }.toSet()
+}
+nativeProviderArtifacts.incoming.beforeResolve { controlsProviderFiles() }
+configurations[nativeFixture.runtimeClasspathConfigurationName].incoming.beforeResolve {
+    val expected = controlsProviderFiles()
+    val selected = nativeProviderArtifacts.files.map { it.canonicalFile }.toSet()
+    check(selected == expected) { "Unexpected native Controls providers: selected=$selected; expected=$expected" }
 }
 configurations[nativeFixture.implementationConfigurationName].extendsFrom(configurations.implementation.get())
 configurations[nativeFixture.compileOnlyConfigurationName].extendsFrom(configurations.compileOnly.get())
 dependencies {
     add(nativeFixture.compileOnlyConfigurationName, "io.github.llamalad7:mixinextras-common:0.5.4")
     add(nativeFixture.annotationProcessorConfigurationName, "io.github.llamalad7:mixinextras-common:0.5.4")
-    add(nativeFixture.runtimeOnlyConfigurationName, deobf("goodcontent.local.controls:cross-mod-fixes-and-tweaks:0.1.9"))
-    add(nativeFixture.runtimeOnlyConfigurationName, deobf("goodcontent.local.controls:hud-notification-library:1.0.1"))
+    add(nativeProviderArtifacts.name, compatCoordinate)
+    add(nativeProviderArtifacts.name, noticesCoordinate)
+    add(nativeFixture.runtimeOnlyConfigurationName, deobf(compatCoordinate))
+    add(nativeFixture.runtimeOnlyConfigurationName, deobf(noticesCoordinate))
 }
-nativeFixture.runtimeClasspath = nativeFixture.runtimeClasspath.filter { it.name != "mixinextras-common-0.5.4.jar" }
 minecraft.runs.named("gameTestServer") {
     mods { named(modId) { source(nativeFixture) } }
     args("--mixin.config", "oc2r_machine_controls.native_fixture.mixins.json")
@@ -181,9 +213,8 @@ tasks.matching { it.name == "runGameTestServer" }.configureEach {
     (this as JavaExec).classpath += nativeFixture.runtimeClasspath
     dependsOn(tasks.named(nativeFixture.classesTaskName), "verifyPinnedOc2r")
     doFirst {
-        check(compatProviderDirectory.isPresent && compatProviderJar.get().isFile && noticesProviderJar.get().isFile) {
-            "Native Controls requires canonical BC_CUSTOM_MOD_JAR_DIR/cross-mod-fixes-and-tweaks-0.1.9.jar"
-        }
+        controlsProviderFiles()
+        (this as JavaExec).environment("BC_CUSTOM_MOD_JAR_DIR", compatProviderDirectory.get().absolutePath)
         ZipFile(compatProviderJar.get()).use { zip ->
             check(zip.getEntry("cross_mod_fixes.oc2r.mixins.json") != null) { "Compat provider lacks OC2R repair" }
         }
@@ -216,13 +247,28 @@ val verifyPinnedOc2r by tasks.registering(Exec::class) {
 }
 tasks.matching { it.name == "verifyFast" }.configureEach { dependsOn(verifyPinnedOc2r) }
 
-val stageRuntimeJar by tasks.registering(Copy::class) {
+val stageRuntimeJar by tasks.registering {
     group = "build"
-    description = "Stages the reobfuscated runtime jar into build/libs using the canonical release filename."
-    dependsOn(tasks.named("reobfJar"))
-    from(layout.buildDirectory.file("reobfJar/output.jar"))
-    into(layout.buildDirectory.dir("libs"))
-    rename { "${base.archivesName.get()}-$version.jar" }
+    description = "Stages the successful in-place ForgeGradle reobfuscation to the canonical runtime path."
+    val reobf = tasks.named<net.minecraftforge.gradle.userdev.tasks.RenameJarInPlace>("reobfJar")
+    val remapped = reobf.flatMap { it.input }
+    val canonical = layout.buildDirectory.file("libs/${base.archivesName.get()}-$version.jar")
+    dependsOn(reobf)
+    inputs.file(remapped).withPropertyName("reobfuscatedJar")
+    outputs.file(canonical)
+    outputs.upToDateWhen { false }
+    doLast {
+        check(reobf.get().state.didWork && reobf.get().state.failure == null) { "Expected a successful in-place reobfJar producer" }
+        val source = remapped.get().asFile.toPath()
+        val target = canonical.get().asFile.toPath()
+        Files.createDirectories(target.parent)
+        val scratch = Files.createTempFile(target.parent, ".controls-stage-", ".jar")
+        try {
+            Files.copy(source, scratch, StandardCopyOption.REPLACE_EXISTING)
+            check(Files.mismatch(source, scratch) == -1L) { "Staged runtime differs from reobfJar output" }
+            Files.move(scratch, target, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
+        } finally { Files.deleteIfExists(scratch) }
+    }
 }
 
 tasks.named("assemble") {

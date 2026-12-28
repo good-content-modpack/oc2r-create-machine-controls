@@ -7,8 +7,10 @@ import com.google.gson.JsonObject
 object Oc2rJsonCodec {
     fun toJson(event: CreatePeripheralEvent): JsonObject {
         val json = JsonObject()
-        json.addProperty("event", event.name)
+        json.addProperty(CreatePeripheralEvent.NAME_KEY, event.name)
         event.payload.forEach { (key, value) ->
+            // A caller may retain a mutable backing map and add a reserved key later.
+            if (key == CreatePeripheralEvent.NAME_KEY) return@forEach
             when (value) {
                 null -> json.add(key, JsonNull.INSTANCE)
                 is Boolean -> json.addProperty(key, value)

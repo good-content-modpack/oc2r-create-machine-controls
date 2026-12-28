@@ -4,6 +4,7 @@ import com.goodcontent.oc2rmachinecontrols.compat.events.CreatePeripheralEvent
 import com.google.gson.JsonNull
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertSame
 
 class Oc2rJsonCodecTest {
@@ -28,6 +29,17 @@ class Oc2rJsonCodecTest {
         assertEquals(false, json["overstressed"].asBoolean)
         assertEquals("stressometer", json["source"].asString)
         assertSame(JsonNull.INSTANCE, json["missing"])
+    }
+
+    @Test
+    fun `event name is reserved even when payload supplies null or is mutated later`() {
+        for (value in listOf("other", null)) {
+            assertFailsWith<IllegalArgumentException> { CreatePeripheralEvent("original", mapOf("event" to value)) }
+            val payload = mutableMapOf<String, Any?>("value" to 1)
+            val event = CreatePeripheralEvent("original", payload)
+            payload["event"] = value
+            assertEquals("original", Oc2rJsonCodec.toJson(event)["event"].asString)
+        }
     }
 
     @Test

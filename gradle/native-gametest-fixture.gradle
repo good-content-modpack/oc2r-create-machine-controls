@@ -21,18 +21,39 @@ def prepareNativeProperties = { File properties ->
     }
 }
 def sha256 = { byte[] bytes -> java.security.MessageDigest.getInstance('SHA-256').digest(bytes).encodeHex().toString() }
-def validateCompatibilityProof = { File directory, String text ->
+def invocation = UUID.randomUUID().toString()
+def providerDirectory = { project.ext.controlsProviderDirectory.get() as File }
+def claimNativeFixture = { File directory, String receipt ->
+    if (['world', 'logs/latest.log', 'logs/debug.log', 'source-fixture.json', 'oc2r-compat-proof.json'].any {
+        java.nio.file.Files.exists(new File(directory, it).toPath(), java.nio.file.LinkOption.NOFOLLOW_LINKS)
+    }) throw new GradleException('Refusing reused native fixture: ' + directory)
+    java.nio.file.Files.createDirectories(directory.toPath())
+    java.nio.file.Files.writeString(new File(directory, 'source-fixture.json').toPath(), receipt,
+        java.nio.file.StandardOpenOption.CREATE_NEW)
+}
+def supportPath = { -> layout.buildDirectory.file('compatibility/oc2r-compatibility.json').get().asFile }
+def retireSupport = { File output, File buildRoot, String id ->
+    if (java.nio.file.Files.isSymbolicLink(output.toPath()) || java.nio.file.Files.isSymbolicLink(output.parentFile.toPath()) ||
+            !output.parentFile.canonicalPath.startsWith(buildRoot.canonicalPath + File.separator))
+        throw new GradleException('Unsafe OC2R support destination')
+    if (!output.exists()) return
+    if (!output.isFile()) throw new GradleException('Invalid prior OC2R support artifact')
+    def retained = new File(output.parentFile, 'prior-' + id + '-oc2r-compatibility.json')
+    java.nio.file.Files.move(output.toPath(), retained.toPath())
+}
+def validateCompatibilityProof = { File directory, String text, String expectedInvocation, File compatJar ->
     def proofFile = new File(directory, 'oc2r-compat-proof.json')
     if (!proofFile.isFile()) throw new GradleException('Missing fresh OC2R functional proof')
     def proof = new groovy.json.JsonSlurper().parse(proofFile)
     def receipt = new groovy.json.JsonSlurper().parse(new File(directory, 'source-fixture.json'))
     if (proof.schema != 'bc.oc2r_compat_proof.v1' || proof.fixture_directory != directory.canonicalPath ||
+            proof.invocation_id != expectedInvocation || receipt.invocation_id != expectedInvocation ||
             proof.archive_sha256 != '217f76149f045742c781aa138eeb82fc0c47c9286aa1f9b8cd48cb8ea699c12e' ||
             proof.target_class_sha256 != '6f4a8b9c92b79f26695b3f21525e3c6c7649f16bb05903c11c8ce0e6d74bf0b8' ||
             proof.compat_provider_sha256 != receipt.compat_provider_sha256 ||
             !(proof.compat_provider_sha256 ==~ /[a-f0-9]{64}/) ||
             !(proof.compat_loaded_provider_sha256 ==~ /[a-f0-9]{64}/) ||
-            proof.compat_provider_sha256 != sha256(new File(System.getenv('BC_CUSTOM_MOD_JAR_DIR') ?: '', 'cross-mod-fixes-and-tweaks-0.1.9.jar').bytes) ||
+            proof.compat_provider_sha256 != sha256(compatJar.bytes) ||
             proof.network != [echo_snapshot:true, caller_consumed:true, udp_roundtrip:true, tcp_roundtrip:true] ||
             proof.filesystems != [rootfs_sha256:'cf46784e33abfe678c5635a73deb6b3e8cf1b888492475ad8ba4eccc8902574b',
                 scripts_zip_sha256:'5565022918106c40f4fdfd2fdc5ae3d629e661345b457c09251ff4329bab6a70', all_descriptors_loaded:true])
@@ -71,17 +92,16 @@ tasks.matching { it.name == 'runGameTestServer' }.configureEach {
     doFirst {
         // JavaExec.workingDir is populated later by ForgeGradle; it is NOT authoritative here.
         def directory = configuredNativeDirectory()
-        if (new File(directory, 'world').exists() || new File(directory, 'logs/latest.log').exists() ||
-                new File(directory, 'source-fixture.json').exists())
-            throw new GradleException('Refusing reused native fixture: ' + directory)
-        directory.mkdirs()
-        new File(directory, 'source-fixture.json').text = groovy.json.JsonOutput.prettyPrint(groovy.json.JsonOutput.toJson([
-            working_directory: directory.absolutePath, expected_native_tests: expectedNativeTests,
+        retireSupport(supportPath(), layout.buildDirectory.get().asFile, invocation)
+        def providerRoot = providerDirectory()
+        claimNativeFixture(directory, groovy.json.JsonOutput.prettyPrint(groovy.json.JsonOutput.toJson([
+            invocation_id: invocation, working_directory: directory.absolutePath, expected_native_tests: expectedNativeTests,
             mode: expectedNativeTests == 0 ? 'dedicated_startup_smoke' : 'authored_gametests',
-            old_world_absent: true, old_latest_log_absent: true,
-            compat_provider_sha256: sha256(new File(System.getenv('BC_CUSTOM_MOD_JAR_DIR') ?: '', 'cross-mod-fixes-and-tweaks-0.1.9.jar').bytes),
-            notices_provider_sha256: sha256(new File(System.getenv('BC_CUSTOM_MOD_JAR_DIR') ?: '', 'hud-notification-library-1.0.1.jar').bytes)
-        ])) + '\n'
+            old_world_absent: true, old_latest_log_absent: true, old_debug_log_absent: true,
+            compat_provider_sha256: sha256(new File(providerRoot, 'cross-mod-fixes-and-tweaks-0.1.9.jar').bytes),
+            notices_provider_sha256: sha256(new File(providerRoot, 'hud-notification-library-1.0.1.jar').bytes)
+        ])) + '\n')
+        environment('BC_OC2R_INVOCATION_ID', invocation)
         prepareNativeProperties(new File(directory, 'server.properties'))
         copy {
             from([file('src/main/resources/gameteststructures'), file('src/gameteststructures'), file('gameteststructures')].findAll { it.isDirectory() })
@@ -94,7 +114,8 @@ tasks.matching { it.name == 'runGameTestServer' }.configureEach {
         def log = new File(configuredNativeDirectory(), 'logs/latest.log')
         if (!log.isFile()) throw new GradleException('Missing actual native log: ' + log)
         verifyNativeCompletion(log.text, expectedNativeTests)
-        def validatedProof = validateCompatibilityProof(configuredNativeDirectory(), log.text)
+        def validatedProof = validateCompatibilityProof(configuredNativeDirectory(), log.text, invocation,
+            new File(providerDirectory(), 'cross-mod-fixes-and-tweaks-0.1.9.jar'))
         verifyNativeDiagnostics(log.text, validatedProof)
         if (!log.text.contains('mod=' + project.property('mod_id') + ' event=logging.status'))
             throw new GradleException('Missing own structured native startup status')
@@ -116,21 +137,16 @@ tasks.matching { it.name == 'runGameTestServer' }.configureEach {
         def proofFile = new File(directory, 'oc2r-compat-proof.json')
         def receiptFile = new File(directory, 'source-fixture.json')
         def describe = { File input -> [path:input.canonicalPath, sha256:sha256(input.bytes)] }
-        def bundle = [schema:'bc.oc2r_compatibility_bundle.v1',
+        def bundle = [schema:'bc.oc2r_compatibility_bundle.v1', invocation_id:invocation,
             native_proof:new groovy.json.JsonSlurper().parse(proofFile),
             proof:describe(proofFile), source_fixture:new groovy.json.JsonSlurper().parse(receiptFile),
             source_fixture_artifact:describe(receiptFile), native_observations:observations,
             native_logs:nativeLogs.collect { describe(it) }]
-        def output = layout.buildDirectory.file('compatibility/oc2r-compatibility.json').get().asFile
-        output.parentFile.mkdirs()
-        if (java.nio.file.Files.isSymbolicLink(output.toPath()) || java.nio.file.Files.isSymbolicLink(output.parentFile.toPath()) ||
+        def output = supportPath()
+        if (java.nio.file.Files.isSymbolicLink(output.parentFile.toPath()) ||
                 !output.parentFile.canonicalPath.startsWith(layout.buildDirectory.get().asFile.canonicalPath + File.separator))
             throw new GradleException('Unsafe OC2R support destination')
-        if (output.exists()) {
-            if (!output.isFile()) throw new GradleException('Invalid prior OC2R support artifact')
-            def retained = new File(output.parentFile, 'prior-' + UUID.randomUUID() + '-oc2r-compatibility.json')
-            java.nio.file.Files.move(output.toPath(), retained.toPath())
-        }
+        java.nio.file.Files.createDirectories(output.parentFile.toPath())
         writeNewJson(output, bundle)
         logger.lifecycle('Verified actual native population=' + expectedNativeTests + '; unclassified ERROR/FATAL=0; exact OC2R compatibility proof bound; original audit retained; support=' + output)
     }
@@ -170,7 +186,7 @@ tasks.register('verifyNativeGameTestFixtureGuard') {
         new File(proofDirectory, 'source-fixture.json').text = '{}'
         new File(proofDirectory, 'oc2r-compat-proof.json').text = '{}'
         boolean invalidProofRejected = false
-        try { validateCompatibilityProof(proofDirectory, '') }
+        try { validateCompatibilityProof(proofDirectory, '', invocation, new File(proofDirectory, 'absent.jar')) }
         catch (GradleException expected) { invalidProofRejected = true }
         if (!invalidProofRejected) throw new GradleException('Malformed/unbound functional proof accepted')
         def lifecycle = 'Started game test server\nGame test server shutting down\n'
@@ -183,7 +199,21 @@ tasks.register('verifyNativeGameTestFixtureGuard') {
             try { verifyNativeCompletion(invalid[0], invalid[1]) } catch (GradleException expected) { rejected = true }
             if (!rejected) throw new GradleException('Native population guard accepted incomplete/stale/duplicate proof')
         }
-        logger.lifecycle('Native fixture guard: absent/defaults + preserve-existing + ERROR/FATAL + native-count negative controls PASS')
+        def old = new File(properties.parentFile, 'debug-only/logs/debug.log')
+        old.parentFile.mkdirs()
+        old.text = 'prior debug'
+        boolean debugRejected = false
+        try { claimNativeFixture(old.parentFile.parentFile, '{}') }
+        catch (GradleException expected) { debugRejected = true }
+        if (!debugRejected || old.text != 'prior debug' || new File(old.parentFile.parentFile, 'source-fixture.json').exists())
+            throw new GradleException('Debug-only reused fixture passed the freshness guard')
+        def output = new File(properties.parentFile, 'compatibility/oc2r-compatibility.json')
+        output.parentFile.mkdirs()
+        output.text = 'prior pass'
+        retireSupport(output, properties.parentFile, invocation)
+        if (output.exists() || new File(output.parentFile, 'prior-' + invocation + '-oc2r-compatibility.json').text != 'prior pass')
+            throw new GradleException('Previous success was not retired before a fresh native attempt')
+        logger.lifecycle('Native fixture guard: absent/defaults + preserve-existing + ERROR/FATAL + native-count and stale-artifact controls PASS')
     }
 }
 tasks.matching { it.name == 'verifyFast' }.configureEach { dependsOn('verifyNativeGameTestFixtureGuard') }
